@@ -214,6 +214,13 @@ public class MainActivity extends Activity {
                 r.good.add("Это GOOD JOB Shield, подпись совпадает с установленной");
                 return r;
             }
+            if (r.pkg.equals(ctx.getPackageName())) {
+                // Older Shield build signed with the first prototype key.
+                r.score = 10;
+                r.reasons.clear();
+                r.reasons.add("Старая версия GOOD JOB Shield с другим ключом подписи");
+                return r;
+            }
 
             Set<String> perms = new HashSet<>();
             if (pi.requestedPermissions != null) {
@@ -478,6 +485,41 @@ public class MainActivity extends Activity {
         return root;
     }
 
+    private android.graphics.Bitmap flagBitmap(int which, int w, int h) {
+        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+                w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(bmp);
+        android.graphics.Paint paint = new android.graphics.Paint();
+        android.graphics.Path clip = new android.graphics.Path();
+        clip.addRoundRect(new android.graphics.RectF(0, 0, w, h), h * 0.18f, h * 0.18f,
+                android.graphics.Path.Direction.CW);
+        c.clipPath(clip);
+        if (which == 0) {
+            paint.setColor(Color.WHITE); c.drawRect(0, 0, w, h / 3f, paint);
+            paint.setColor(0xFF0039A6); c.drawRect(0, h / 3f, w, 2 * h / 3f, paint);
+            paint.setColor(0xFFD52B1E); c.drawRect(0, 2 * h / 3f, w, h, paint);
+        } else if (which == 1) {
+            paint.setColor(0xFF0099B5); c.drawRect(0, 0, w, h * 0.36f, paint);
+            paint.setColor(0xFFCE1126); c.drawRect(0, h * 0.36f, w, h * 0.42f, paint);
+            paint.setColor(Color.WHITE); c.drawRect(0, h * 0.42f, w, h * 0.58f, paint);
+            paint.setColor(0xFFCE1126); c.drawRect(0, h * 0.58f, w, h * 0.64f, paint);
+            paint.setColor(0xFF1EB53A); c.drawRect(0, h * 0.64f, w, h, paint);
+            paint.setColor(Color.WHITE);
+            c.drawCircle(w * 0.22f, h * 0.18f, h * 0.11f, paint);
+            paint.setColor(0xFF0099B5);
+            c.drawCircle(w * 0.26f, h * 0.18f, h * 0.09f, paint);
+        } else {
+            paint.setColor(0xFF012169); c.drawRect(0, 0, w, h, paint);
+            paint.setColor(Color.WHITE);
+            c.drawRect(w * 0.38f, 0, w * 0.62f, h, paint);
+            c.drawRect(0, h * 0.36f, w, h * 0.64f, paint);
+            paint.setColor(0xFFC8102E);
+            c.drawRect(w * 0.44f, 0, w * 0.56f, h, paint);
+            c.drawRect(0, h * 0.43f, w, h * 0.57f, paint);
+        }
+        return bmp;
+    }
+
     private void addBrand(LinearLayout root, int accent) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -490,31 +532,32 @@ public class MainActivity extends Activity {
         spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         row.addView(spacer);
         android.widget.Spinner langSpinner = new android.widget.Spinner(this);
-        String[] flags = {"\uD83C\uDDF7\uD83C\uDDFA", "\uD83C\uDDFA\uD83C\uDDFF", "\uD83C\uDDEC\uD83C\uDDE7"};
-        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
-                this, android.R.layout.simple_spinner_item, flags) {
+        android.widget.BaseAdapter adapter = new android.widget.BaseAdapter() {
+            @Override public int getCount() { return 3; }
+            @Override public Object getItem(int pos) { return pos; }
+            @Override public long getItemId(int pos) { return pos; }
             @Override
             public android.view.View getView(int pos, android.view.View cv, android.view.ViewGroup parent) {
-                TextView t = (TextView) super.getView(pos, cv, parent);
-                t.setTextSize(20);
-                t.setGravity(Gravity.CENTER);
-                t.setPadding(0, 0, dp(18), 0);
-                return t;
+                android.widget.ImageView iv = cv instanceof android.widget.ImageView
+                        ? (android.widget.ImageView) cv : new android.widget.ImageView(MainActivity.this);
+                iv.setImageBitmap(flagBitmap(pos, dp(34), dp(24)));
+                iv.setPadding(dp(10), dp(8), dp(22), dp(8));
+                iv.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+                return iv;
             }
             @Override
             public android.view.View getDropDownView(int pos, android.view.View cv, android.view.ViewGroup parent) {
-                TextView t = (TextView) super.getDropDownView(pos, cv, parent);
-                t.setTextSize(26);
-                t.setGravity(Gravity.CENTER);
-                t.setPadding(dp(16), dp(14), dp(16), dp(14));
-                return t;
+                android.widget.ImageView iv = new android.widget.ImageView(MainActivity.this);
+                iv.setImageBitmap(flagBitmap(pos, dp(52), dp(36)));
+                iv.setPadding(dp(18), dp(14), dp(18), dp(14));
+                iv.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+                return iv;
             }
         };
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         langSpinner.setAdapter(adapter);
         langSpinner.setSelection(lang, false);
         langSpinner.setBackground(rounded(surface, 10));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(76), dp(40));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(72), dp(40));
         langSpinner.setLayoutParams(slp);
         langSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override
