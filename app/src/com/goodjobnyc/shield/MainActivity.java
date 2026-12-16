@@ -598,6 +598,25 @@ public class MainActivity extends Activity {
                 15, muted, false);
         wBody.setLineSpacing(0, 1.25f);
         root.addView(wBody);
+        String status = getSharedPreferences("shield", MODE_PRIVATE)
+                .getString("watcher_status", null);
+        if (watcherOn && status != null) {
+            String[] parts = status.split("/");
+            TextView st = tv("Последняя проверка папок: файлов " + parts[0]
+                    + ", предупреждений " + parts[1], 14, muted, false);
+            st.setPadding(0, dp(8), 0, 0);
+            root.addView(st);
+        }
+        if (watcherOn) {
+            Button rescan = ghostButton("Проверить папки сейчас");
+            rescan.setOnClickListener(v -> {
+                Intent i = new Intent(this, WatchService.class);
+                i.setAction("rescan");
+                startForegroundService(i);
+                Toast.makeText(this, "Проверяем папки…", Toast.LENGTH_SHORT).show();
+            });
+            root.addView(rescan);
+        }
         Button toggle = watcherOn ? ghostButton("Выключить сторожа папок")
                 : primaryButton("Включить сторожа папок", accent);
         toggle.setOnClickListener(v -> toggleWatcher(!watcherOn));

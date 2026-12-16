@@ -47,6 +47,9 @@ public class WatchService extends Service {
                 .setOngoing(true)
                 .build();
         startForeground(1, n);
+        if (intent != null && "rescan".equals(intent.getAction())) {
+            getSharedPreferences("shield", MODE_PRIVATE).edit().remove("seen").apply();
+        }
         startWatching();
         return START_STICKY;
     }
@@ -59,7 +62,9 @@ public class WatchService extends Service {
                 "Android/media/org.telegram.messenger/Telegram/Telegram Documents",
                 "WhatsApp/Media/WhatsApp Documents",
                 "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Documents",
-                "Documents"
+                "Documents",
+                "Android/media/org.telegram.messenger",
+                "Telegram"
         };
         List<File> dirs = new ArrayList<>();
         for (String r : rel) {
@@ -72,7 +77,9 @@ public class WatchService extends Service {
     private void startWatching() {
         for (FileObserver o : observers) o.stopWatching();
         observers.clear();
-        for (File dir : watchDirs()) {
+        List<File> allDirs = new ArrayList<>();
+        for (File d : watchDirs()) collectDirs(d, 0, allDirs);
+        for (File dir : allDirs) {
             FileObserver observer = new FileObserver(dir,
                     FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO | FileObserver.CREATE) {
                 @Override
@@ -87,15 +94,35 @@ public class WatchService extends Service {
             };
             observer.startWatching();
             observers.add(observer);
-            // Initial sweep of recent files in this folder.
-            exec.execute(() -> {
-                File[] files = dir.listFiles();
-                if (files == null) return;
-                long cutoff = System.currentTimeMillis() - 30L * 24 * 3600 * 1000;
-                for (File f : files) {
-                    if (f.isFile() && f.lastModified() > cutoff) checkFile(f);
-                }
-            });
+        }
+        // Initial sweep of recent files, recursively.
+        exec.execute(() -> {
+            long cutoff = System.currentTimeMillis() - 30L * 24 * 3600 * 1000;
+            int[] counts = {0, 0};
+            for (File dir : watchDirs()) sweep(dir, 0, cutoff, counts);
+            getSharedPreferences("shield", MODE_PRIVATE).edit()
+                    .putString("watcher_status", counts[0] + "/" + counts[1]).apply();
+        });
+    }
+
+    private void collectDirs(File dir, int depth, List<File> out) {
+        if (depth > 3 || !dir.isDirectory()) return;
+        out.add(dir);
+        File[] kids = dir.listFiles();
+        if (kids == null) return;
+        for (File k : kids) if (k.isDirectory()) collectDirs(k, depth + 1, out);
+    }
+
+    private void sweep(File dir, int depth, long cutoff, int[] counts) {
+        if (depth > 4) return;
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (f.isDirectory()) sweep(f, depth + 1, cutoff, counts);
+            else if (f.lastModified() > cutoff) {
+                counts[0]++;
+                if (checkFile(f)) counts[1]++;
+            }
         }
     }
 
@@ -121,20 +148,20 @@ public class WatchService extends Service {
         }
     }
 
-    private void checkFile(File f) {
+    private boolean checkFile(File f) {
         try {
-            if (!f.isFile() || f.length() < 10000 || f.length() > 300_000_000L) return;
+            if (!f.isFile() || f.length() < 10000 || f.length() > 300_000_000L) return false;
             SharedPreferences prefs = getSharedPreferences("shield", MODE_PRIVATE);
             String key = f.getAbsolutePath() + "|" + f.length() + "|" + f.lastModified();
             Set<String> seen = new HashSet<>(prefs.getStringSet("seen", new HashSet<>()));
-            if (seen.contains(key)) return;
-            if (!looksLikeApk(f)) return;
+            if (seen.contains(key)) return false;
+            if (!looksLikeApk(f)) return false;
             seen.add(key);
             if (seen.size() > 500) seen.clear();
             prefs.edit().putStringSet("seen", seen).apply();
 
             MainActivity.Result r = MainActivity.scanPath(this, f);
-            if (r.score < 20) return; // clean: stay silent
+            if (r.score < 20) return false; // clean: stay silent
 
             int lang = prefs.getInt("lang", 0);
             boolean red = r.score >= 50;
@@ -156,7 +183,8 @@ public class WatchService extends Service {
                     .setAutoCancel(true)
                     .build();
             getSystemService(NotificationManager.class).notify(key.hashCode(), n);
-        } catch (Exception ignored) { }
+            return true;
+        } catch (Exception ignored) { return false; }
     }
 
     @Override
