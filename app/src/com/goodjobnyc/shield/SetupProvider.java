@@ -15,7 +15,13 @@ public class SetupProvider extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        File f = new File(getContext().getCacheDir(), "setup.apk");
+        // Only our own cache copies: setup.apk (default-handler setup) and
+        // install.apk (verdict-screen Install button). Nothing else.
+        String name = uri.getLastPathSegment();
+        if (!"setup.apk".equals(name) && !"install.apk".equals(name)) {
+            throw new FileNotFoundException("unknown file");
+        }
+        File f = new File(getContext().getCacheDir(), name);
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 

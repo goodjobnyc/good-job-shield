@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guard_label">GOOD JOB Shield — o\'rnatuvchi himoyasi</string>
+    <string name="guard_description">Tizim o\'rnatuvchisi ekranini kuzatadi va GOOD JOB Shield xavfli deb belgilagan yoki hali tekshirmagan ilovani o\'rnatishdan oldin ogohlantiradi. Faqat o\'rnatuvchi ekranidagi ilova nomini shu telefonda o\'qiydi. Boshqa ilovalar ekranini o\'qimaydi va hech qayerga hech narsa yubormaydi.</string>
+</resources>

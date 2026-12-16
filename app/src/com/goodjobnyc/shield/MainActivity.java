@@ -1,6 +1,7 @@
 package com.goodjobnyc.shield;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
@@ -31,6 +32,7 @@ import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.security.MessageDigest;
@@ -51,6 +53,8 @@ public class MainActivity extends Activity {
             "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc";
 
     private boolean dark;
+    private String screen = "home";
+    private Result pendingInstall = null; // waiting for install permission
     private int lang = 0; // 0 ru, 1 uz, 2 en
     private int bg, surface, text, muted, border;
 
@@ -68,11 +72,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        lang = getSharedPreferences("shield", MODE_PRIVATE).getInt("lang", -1);
-        if (lang < 0) {
-            String l = Locale.getDefault().getLanguage();
-            lang = "uz".equals(l) ? 1 : "ru".equals(l) ? 0 : 2;
-        }
+        lang = lang(this);
         dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
         bg = dark ? Color.rgb(16, 18, 20) : Color.rgb(247, 248, 250);
@@ -100,8 +100,37 @@ public class MainActivity extends Activity {
                 Result r = scan(dataUri);
                 runOnUiThread(() -> showVerdict(r));
             }).start();
+        } else if (savedInstanceState != null
+                && "settings".equals(savedInstanceState.getString("screen"))) {
+            showSettings();
         } else {
             showHome();
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString("screen", screen);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if ("settings".equals(screen)) showHome();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Refresh watcher/guard status after returning from system settings.
+        if ("home".equals(screen)) showHome();
+        else if ("settings".equals(screen)) showSettings();
+        // User granted "install unknown apps" in settings: continue install.
+        if (pendingInstall != null && getPackageManager().canRequestPackageInstalls()) {
+            Result r = pendingInstall;
+            pendingInstall = null;
+            install(r);
         }
     }
 
@@ -134,7 +163,9 @@ public class MainActivity extends Activity {
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             }
             if (r.fileSize == 0) r.fileSize = tmp.length();
-            return analyze(this, tmp, r);
+            Result result = analyze(this, tmp, r);
+            ScanStore.record(this, result, null);
+            return result;
         } catch (Exception e) {
             r.score += 40;
             r.reasons.add("Не удалось полностью прочитать файл: " + e.getClass().getSimpleName());
@@ -147,7 +178,9 @@ public class MainActivity extends Activity {
         r.fileName = f.getName();
         r.fileSize = f.length();
         r.uri = Uri.fromFile(f);
-        return analyze(ctx, f, r);
+        Result result = analyze(ctx, f, r);
+        ScanStore.record(ctx, result, f);
+        return result;
     }
 
     private static Result analyze(android.content.Context ctx, File tmp, Result r) {
@@ -426,6 +459,12 @@ public class MainActivity extends Activity {
         TR.put("Файл удалён", new String[]{"Fayl o'chirildi", "File deleted"});
         TR.put("Не удалось удалить автоматически. Удалите файл вручную.", new String[]{"Avtomatik o'chirib bo'lmadi. Faylni qo'lda o'chiring.", "Could not delete automatically. Delete the file manually."});
         TR.put("Не удалось открыть установщик", new String[]{"O'rnatuvchini ochib bo'lmadi", "Could not open the installer"});
+        TR.put("Нужно разрешение на установку", new String[]{"O'rnatishga ruxsat kerak", "Install permission needed"});
+        TR.put("Чтобы открыть установщик, разрешите Shield устанавливать приложения. Это одноразовая настройка: включите переключатель «Разрешить из этого источника» и вернитесь назад — установка продолжится сама.", new String[]{"O'rnatuvchini ochish uchun Shieldga ilovalarni o'rnatishga ruxsat bering. Bu bir martalik sozlama: «Ushbu manbadan ruxsat berish» tugmasini yoqing va orqaga qayting — o'rnatish o'zi davom etadi.", "To open the installer, allow Shield to install apps. This is a one-time setting: turn on \"Allow from this source\" and come back — the install will continue by itself."});
+        TR.put("Открыть настройки", new String[]{"Sozlamalarni ochish", "Open settings"});
+        TR.put("Отмена", new String[]{"Bekor qilish", "Cancel"});
+        TR.put("Не удалось открыть настройки", new String[]{"Sozlamalarni ochib bo'lmadi", "Could not open settings"});
+        TR.put("Не удалось подготовить файл к установке", new String[]{"Faylni o'rnatishga tayyorlab bo'lmadi", "Could not prepare the file for installation"});
         TR.put("Это не настоящий APK или файл повреждён и замаскирован", new String[]{"Bu haqiqiy APK emas yoki fayl buzilgan va niqoblangan", "This is not a real APK, or the file is damaged and disguised"});
         TR.put("Подписан тестовым ключом Android, а не разработчиком", new String[]{"Android test kaliti bilan imzolangan, dasturchi kaliti emas", "Signed with the Android test key, not a developer key"});
         TR.put("Подписан отладочным ключом, а не ключом разработчика", new String[]{"Debug kaliti bilan imzolangan, dasturchi kaliti emas", "Signed with a debug key, not a developer key"});
@@ -447,9 +486,80 @@ public class MainActivity extends Activity {
         TR.put("Код установки других приложений внутри", new String[]{"Ichida boshqa ilovalarni o'rnatish kodi bor", "Contains code for installing other apps"});
         TR.put("Опасных разрешений не просит", new String[]{"Xavfli ruxsatlar so'ramaydi", "Asks for no dangerous permissions"});
         TR.put("Скрытых вложений внутри не найдено", new String[]{"Ichida yashirin fayllar topilmadi", "No hidden payloads found inside"});
+        TR.put("Защита установщика", new String[]{"O'rnatuvchi himoyasi", "Installer guard"});
+        TR.put("Включена: если APK откроют через файловый менеджер мимо Shield, перед установкой появится предупреждение.", new String[]{"Yoqilgan: APK fayl menejeri orqali Shieldni chetlab ochilsa, o'rnatishdan oldin ogohlantirish chiqadi.", "On: if an APK is opened from a file manager bypassing Shield, a warning appears before installation."});
+        TR.put("Выключена. Включите, чтобы Shield предупреждал прямо на экране установщика, даже если APK открыли через файловый менеджер.", new String[]{"O'chirilgan. APK fayl menejeri orqali ochilsa ham Shield o'rnatuvchi ekranida ogohlantirishi uchun yoqing.", "Off. Enable it so Shield warns right on the installer screen, even if the APK was opened from a file manager."});
+        TR.put("Включить защиту установщика", new String[]{"O'rnatuvchi himoyasini yoqish", "Enable installer guard"});
+        TR.put("Настройки защиты установщика", new String[]{"O'rnatuvchi himoyasi sozlamalari", "Installer guard settings"});
+        TR.put("Shield уже проверял этот файл. Это вредоносный или очень опасный файл.", new String[]{"Shield bu faylni tekshirgan. Bu zararli yoki juda xavfli fayl.", "Shield has already checked this file. It is malicious or very dangerous."});
+        TR.put("Shield уже проверял этот файл. Он подозрительный.", new String[]{"Shield bu faylni tekshirgan. U shubhali.", "Shield has already checked this file. It is suspicious."});
+        TR.put("Всё равно продолжить", new String[]{"Baribir davom etish", "Continue anyway"});
+        TR.put("Shield не проверял этот файл. Проверьте его перед установкой — это займёт несколько секунд.", new String[]{"Shield bu faylni tekshirmagan. O'rnatishdan oldin tekshiring — bir necha soniya oladi.", "Shield has not checked this file. Check it before installing — it takes a few seconds."});
+        TR.put("Открыть Shield и проверить", new String[]{"Shieldni ochib tekshirish", "Open Shield and check"});
+        TR.put("Продолжить установку", new String[]{"O'rnatishni davom ettirish", "Continue installation"});
+        TR.put("Если APK откроют через файловый менеджер мимо Shield, предупреждение появится прямо на экране установщика. Включается двумя обычными разрешениями ниже.", new String[]{"APK fayl menejeri orqali Shieldni chetlab ochilsa, ogohlantirish o'rnatuvchi ekranining o'zida chiqadi. Quyidagi ikki oddiy ruxsat bilan yoqiladi.", "If an APK is opened from a file manager bypassing Shield, a warning appears right on the installer screen. It turns on with the two ordinary permissions below."});
+        TR.put("Шаг 1: разрешить поверх других приложений", new String[]{"1-qadam: boshqa ilovalar ustiga chizishga ruxsat berish", "Step 1: allow drawing over other apps"});
+        TR.put("✓ Поверх других приложений: разрешено", new String[]{"✓ Boshqa ilovalar usti: ruxsat berilgan", "✓ Draw over other apps: allowed"});
+        TR.put("Шаг 2: разрешить статистику использования", new String[]{"2-qadam: foydalanish statistikasiga ruxsat berish", "Step 2: allow usage access"});
+        TR.put("✓ Статистика использования: разрешена", new String[]{"✓ Foydalanish statistikasi: ruxsat berilgan", "✓ Usage access: allowed"});
+        TR.put("На шаге 2 откроется список приложений: найдите GOOD JOB Shield и включите переключатель.", new String[]{"2-qadamda ilovalar ro'yxati ochiladi: GOOD JOB Shieldni topib, tugmani yoqing.", "Step 2 opens a list of apps: find GOOD JOB Shield and turn the switch on."});
+        TR.put("Максимальная защита (доступность)", new String[]{"Maksimal himoya (maxsus imkoniyatlar)", "Maximum protection (accessibility)"});
+        TR.put("Включена: Shield видит название приложения в установщике и предупреждает точнее. Защита поверх экрана при этом отдыхает.", new String[]{"Yoqilgan: Shield o'rnatuvchida ilova nomini ko'radi va aniqroq ogohlantiradi. Ekran ustidagi himoya bu payt dam oladi.", "On: Shield sees the app name in the installer and warns more precisely. The overlay guard stands down meanwhile."});
+        TR.put("Необязательно. Точнее обычной защиты, но Android может попросить сначала разрешить ограниченные настройки для Shield.", new String[]{"Ixtiyoriy. Oddiy himoyadan aniqroq, lekin Android avval Shield uchun cheklangan sozlamalarga ruxsat berishni so'rashi mumkin.", "Optional. More precise than the standard guard, but Android may first ask you to allow restricted settings for Shield."});
+        TR.put("Включить максимальную защиту", new String[]{"Maksimal himoyani yoqish", "Enable maximum protection"});
+        TR.put("Настройки максимальной защиты", new String[]{"Maksimal himoya sozlamalari", "Maximum protection settings"});
+        TR.put("Shield только что проверял файл ниже — он вредоносный или очень опасный. Если устанавливается именно он, не устанавливайте.", new String[]{"Shield quyidagi faylni hozirgina tekshirdi — u zararli yoki juda xavfli. Aynan shu o'rnatilayotgan bo'lsa, o'rnatmang.", "Shield just checked the file below — it is malicious or very dangerous. If this is the one being installed, do not install it."});
+        TR.put("Shield только что проверял файл ниже — он подозрительный. Если устанавливается именно он, лучше не устанавливать.", new String[]{"Shield quyidagi faylni hozirgina tekshirdi — u shubhali. Aynan shu o'rnatilayotgan bo'lsa, o'rnatmaslik yaxshiroq.", "Shield just checked the file below — it is suspicious. If this is the one being installed, better not install it."});
+        TR.put("Настройки", new String[]{"Sozlamalar", "Settings"});
+        TR.put("Защита включена", new String[]{"Himoya yoqilgan", "Protection is on"});
+        TR.put("Защита включена частично", new String[]{"Himoya qisman yoqilgan", "Protection is partly on"});
+        TR.put("Защита выключена", new String[]{"Himoya o'chirilgan", "Protection is off"});
+        TR.put("Все слои защиты работают.", new String[]{"Barcha himoya qatlamlari ishlayapti.", "All protection layers are working."});
+        TR.put("Основные слои работают. Максимальную защиту можно включить в настройках.", new String[]{"Asosiy qatlamlar ishlayapti. Maksimal himoyani sozlamalarda yoqish mumkin.", "The main layers are working. Maximum protection can be enabled in Settings."});
+        TR.put("Включите остальные слои в настройках.", new String[]{"Qolgan qatlamlarni sozlamalarda yoqing.", "Enable the remaining layers in Settings."});
+        TR.put("Включите защиту в настройках — это пара переключателей.", new String[]{"Himoyani sozlamalarda yoqing — bu bir nechta tugma.", "Turn protection on in Settings — it takes a couple of switches."});
+        TR.put("Сторож папок", new String[]{"Papka qo'riqchisi", "Folder watcher"});
+        TR.put("Максимальная защита", new String[]{"Maksimal himoya", "Maximum protection"});
+        TR.put("Включено", new String[]{"Yoqilgan", "On"});
+        TR.put("Выключено", new String[]{"O'chirilgan", "Off"});
+        TR.put("Язык", new String[]{"Til", "Language"});
+        TR.put("Как в телефоне (авто)", new String[]{"Telefondagidek (avto)", "Same as phone (auto)"});
+        TR.put("APK по умолчанию", new String[]{"Standart APK ilovasi", "Default app for APKs"});
+        TR.put("Когда вы нажимаете на APK-файл в Telegram или другом приложении, выберите GOOD JOB Shield и нажмите «Всегда». Дальше каждый APK сначала проверяется здесь, и только чистый файл можно установить.", new String[]{"Telegram yoki boshqa ilovada APK faylni bosganingizda GOOD JOB Shieldni tanlang va \u00abHar doim\u00bb ni bosing. Keyin har bir APK avval shu yerda tekshiriladi, faqat toza faylni o'rnatish mumkin.", "When you tap an APK file in Telegram or another app, choose GOOD JOB Shield and tap \u00abAlways\u00bb. After that every APK is checked here first, and only a clean file can be installed."});
+        TR.put("О программе", new String[]{"Dastur haqida", "About"});
+        TR.put("Версия", new String[]{"Versiya", "Version"});
+        TR.put("GOOD JOB Shield проверяет APK-файлы до установки и предупреждает о мошеннических приложениях из мессенджеров и файловых менеджеров.", new String[]{"GOOD JOB Shield APK fayllarni o'rnatishdan oldin tekshiradi va messenjerlar hamda fayl menejerlaridan kelgan firibgar ilovalar haqida ogohlantiradi.", "GOOD JOB Shield checks APK files before installation and warns about scam apps from messengers and file managers."});
+        TR.put("Проверка идёт на телефоне. Файл не запускается и никуда не отправляется.", new String[]{"Tekshiruv telefonda bajariladi. Fayl ishga tushirilmaydi va hech qayerga yuborilmaydi.", "The check runs on this phone. The file is not run or sent anywhere."});
+        TR.put("Открытый исходный код", new String[]{"Ochiq manba kodi", "Open source"});
+        TR.put("Не удалось открыть выбор приложения", new String[]{"Ilova tanlashni ochib bo'lmadi", "Could not open the app chooser"});
+        TR.put("Разрешите доступ ко всем файлам для сторожа папок", new String[]{"Papka qo'riqchisi uchun barcha fayllarga ruxsat bering", "Allow all-files access for the folder watcher"});
     }
 
     private String tr(String ru) {
+        return translate(lang, ru);
+    }
+
+    /** Effective language: manual choice wins; otherwise system locale
+     *  (ru -> Russian, uz -> Uzbek, anything else -> English). Shared by
+     *  every component so warnings match the main UI even when the user
+     *  never picked a language manually (0.18 fix). */
+    public static int lang(android.content.Context ctx) {
+        int l = ctx.getSharedPreferences("shield", MODE_PRIVATE).getInt("lang", -1);
+        if (l >= 0) return l;
+        String sys = Locale.getDefault().getLanguage();
+        return "uz".equals(sys) ? 1 : "ru".equals(sys) ? 0 : 2;
+    }
+
+    /** Translation for other components; language comes from preferences. */
+    public static String tr(android.content.Context ctx, String ru) {
+        return translate(lang(ctx), ru);
+    }
+
+    private static String translate(int lang, String ru) {
+        if (ru != null && ru.length() > 3
+                && (ru.startsWith("✕  ") || ru.startsWith("!  ") || ru.startsWith("✓  "))) {
+            return ru.substring(0, 3) + translate(lang, ru.substring(3));
+        }
         if (lang == 0 || ru == null) return ru;
         String[] v = TR.get(ru);
         if (v != null) return v[lang - 1];
@@ -460,6 +570,10 @@ public class MainActivity extends Activity {
     }
 
     // ---------- UI ----------
+
+    private static final int ACCENT = Color.rgb(18, 128, 92);
+    private static final int AMBER = Color.rgb(220, 138, 3);
+    private static final int RED = Color.rgb(217, 45, 32);
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
@@ -488,68 +602,110 @@ public class MainActivity extends Activity {
         scroll.setBackgroundColor(bg);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(28), dp(20), dp(24));
+        root.setPadding(dp(20), dp(28), dp(20), dp(28));
         scroll.addView(root);
         setContentView(scroll);
         return root;
     }
 
-    private android.graphics.Bitmap flagBitmap(int which, int w, int h) {
-        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
-                w, h, android.graphics.Bitmap.Config.ARGB_8888);
-        android.graphics.Canvas c = new android.graphics.Canvas(bmp);
-        android.graphics.Paint paint = new android.graphics.Paint();
-        android.graphics.Path clip = new android.graphics.Path();
-        clip.addRoundRect(new android.graphics.RectF(0, 0, w, h), h * 0.18f, h * 0.18f,
-                android.graphics.Path.Direction.CW);
-        c.clipPath(clip);
-        if (which == 0) {
-            paint.setColor(Color.WHITE); c.drawRect(0, 0, w, h / 3f, paint);
-            paint.setColor(0xFF0039A6); c.drawRect(0, h / 3f, w, 2 * h / 3f, paint);
-            paint.setColor(0xFFD52B1E); c.drawRect(0, 2 * h / 3f, w, h, paint);
-        } else if (which == 1) {
-            paint.setColor(0xFF0099B5); c.drawRect(0, 0, w, h * 0.36f, paint);
-            paint.setColor(0xFFCE1126); c.drawRect(0, h * 0.36f, w, h * 0.42f, paint);
-            paint.setColor(Color.WHITE); c.drawRect(0, h * 0.42f, w, h * 0.58f, paint);
-            paint.setColor(0xFFCE1126); c.drawRect(0, h * 0.58f, w, h * 0.64f, paint);
-            paint.setColor(0xFF1EB53A); c.drawRect(0, h * 0.64f, w, h, paint);
-            paint.setColor(Color.WHITE);
-            c.drawCircle(w * 0.22f, h * 0.18f, h * 0.11f, paint);
-            paint.setColor(0xFF0099B5);
-            c.drawCircle(w * 0.26f, h * 0.18f, h * 0.09f, paint);
-        } else {
-            paint.setColor(0xFF012169); c.drawRect(0, 0, w, h, paint);
-            paint.setColor(Color.WHITE);
-            c.drawRect(w * 0.38f, 0, w * 0.62f, h, paint);
-            c.drawRect(0, h * 0.36f, w, h * 0.64f, paint);
-            paint.setColor(0xFFC8102E);
-            c.drawRect(w * 0.44f, 0, w * 0.56f, h, paint);
-            c.drawRect(0, h * 0.43f, w, h * 0.57f, paint);
-        }
-        return bmp;
+    /** Card container: rounded surface with a hairline border. */
+    private LinearLayout card(int fill) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(18), dp(18), dp(18), dp(18));
+        GradientDrawable g = rounded(fill, 20);
+        g.setStroke(dp(1), border);
+        c.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(14);
+        c.setLayoutParams(lp);
+        return c;
     }
 
-    private void addBrand(LinearLayout root, int accent) {
+    private TextView sectionTitle(String s) {
+        TextView t = tv(s, 17, text, true);
+        return t;
+    }
+
+    private TextView bodyText(String s) {
+        TextView t = tv(s, 14, muted, false);
+        t.setLineSpacing(0, 1.3f);
+        t.setPadding(0, dp(6), 0, 0);
+        return t;
+    }
+
+    private Button baseButton(String label, int fill, int labelColor, boolean bordered) {
+        Button b = new Button(this);
+        b.setText(tr(label));
+        b.setTextSize(15);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(labelColor);
+        GradientDrawable g = rounded(fill, 16);
+        if (bordered) g.setStroke(dp(1), border);
+        b.setBackground(g);
+        b.setAllCaps(false);
+        b.setSingleLine(false);
+        b.setStateListAnimator(null);
+        b.setElevation(0);
+        b.setMinHeight(dp(52));
+        b.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private Button primaryButton(String label, int color) {
+        return baseButton(label, color, Color.WHITE, false);
+    }
+
+    private Button ghostButton(String label) {
+        return baseButton(label, surface, text, true);
+    }
+
+    private Button pillButton(String label) {
+        Button b = new Button(this);
+        b.setText(tr(label));
+        b.setTextSize(13);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(text);
+        b.setAllCaps(false);
+        b.setSingleLine(true);
+        b.setStateListAnimator(null);
+        b.setElevation(0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        GradientDrawable g = rounded(surface, 999);
+        g.setStroke(dp(1), border);
+        b.setBackground(g);
+        b.setPadding(dp(12), 0, dp(12), 0);
+        b.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)));
+        return b;
+    }
+
+    private void addBrand(LinearLayout root, boolean withSettings) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        TextView shield = tv("🛡", 26, accent, true);
-        row.addView(shield);
-        TextView brand = tv("  GOOD JOB Shield", 16, text, true);
-        row.addView(brand);
+        row.addView(tv("🛡", 21, ACCENT, true));
+        row.addView(tv(" GOOD JOB Shield", 15, text, true));
         View spacer = new View(this);
         spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         row.addView(spacer);
-        Button langBtn = new Button(this);
-        langBtn.setText(new String[]{"RU \u25BE", "UZ \u25BE", "EN \u25BE"}[lang]);
-        langBtn.setTextSize(15);
-        langBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        langBtn.setTextColor(text);
-        langBtn.setAllCaps(false);
-        langBtn.setBackground(rounded(surface, 10));
-        langBtn.setPadding(dp(10), 0, dp(10), 0);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(76), dp(40));
-        langBtn.setLayoutParams(slp);
+        if (withSettings) {
+            Button settings = pillButton("Настройки");
+            settings.setOnClickListener(v -> showSettings());
+            row.addView(settings);
+            View gap = new View(this);
+            gap.setLayoutParams(new LinearLayout.LayoutParams(dp(8), 1));
+            row.addView(gap);
+        }
+        Button langBtn = pillButton(new String[]{"RU ▾", "UZ ▾", "EN ▾"}[lang]);
         langBtn.setOnClickListener(v -> {
             android.widget.PopupMenu menu = new android.widget.PopupMenu(this, langBtn);
             menu.getMenu().add(0, 0, 0, "RU");
@@ -558,7 +714,8 @@ public class MainActivity extends Activity {
             menu.setOnMenuItemClickListener(item -> {
                 int pos = item.getItemId();
                 if (pos != lang) {
-                    getSharedPreferences("shield", MODE_PRIVATE).edit().putInt("lang", pos).apply();
+                    getSharedPreferences("shield", MODE_PRIVATE).edit()
+                            .putInt("lang", pos).apply();
                     recreate();
                 }
                 return true;
@@ -569,54 +726,90 @@ public class MainActivity extends Activity {
         root.addView(row);
     }
 
-    private Button primaryButton(String label, int color) {
-        Button b = new Button(this);
-        b.setText(tr(label));
-        b.setTextSize(16);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(Color.WHITE);
-        b.setBackground(rounded(color, 16));
-        b.setAllCaps(false);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(56));
-        lp.topMargin = dp(18);
-        b.setLayoutParams(lp);
-        return b;
+    /** Keep the polling/watch service alive when the overlay guard is ready. */
+    private void ensureGuardService() {
+        boolean overlayReady = OverlayGuard.isReady(this);
+        getSharedPreferences("shield", MODE_PRIVATE).edit()
+                .putBoolean("overlay_guard", overlayReady).apply();
+        if (overlayReady) {
+            startForegroundService(new Intent(this, WatchService.class));
+        }
     }
 
-    private Button ghostButton(String label) {
-        Button b = new Button(this);
-        b.setText(tr(label));
-        b.setTextSize(15);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(text);
-        GradientDrawable g = rounded(surface, 16);
-        g.setStroke(dp(1), border);
-        b.setBackground(g);
-        b.setAllCaps(false);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
-        lp.topMargin = dp(10);
-        b.setLayoutParams(lp);
-        return b;
+    private LinearLayout layerRow(String name, boolean on) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(7), 0, dp(7));
+        TextView dot = tv("●", 12, on ? ACCENT : muted, true);
+        row.addView(dot);
+        TextView label = tv("  " + tr(name), 15, text, false);
+        row.addView(label);
+        View spacer = new View(this);
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        row.addView(spacer);
+        row.addView(tv(on ? "Включено" : "Выключено", 14, on ? ACCENT : muted, true));
+        return row;
     }
 
     private void showHome() {
-        int accent = Color.rgb(18, 128, 92);
+        screen = "home";
+        ensureGuardService();
+        boolean watcherOn = getSharedPreferences("shield", MODE_PRIVATE)
+                .getBoolean("watcher", false);
+        boolean overlayOn = OverlayGuard.isReady(this);
+        boolean maxOn = isGuardEnabled();
+        boolean core = watcherOn && overlayOn;
+        boolean partial = !core && (watcherOn || overlayOn || maxOn);
+        int stateColor = core ? ACCENT : partial ? AMBER : RED;
+
         LinearLayout root = rootLayout();
-        addBrand(root, accent);
-        TextView title = tv("Проверка APK до установки", 26, text, true);
-        title.setPadding(0, dp(28), 0, dp(10));
-        root.addView(title);
-        String bodyText = lang == 1
-                ? "Telegram yoki boshqa ilovada APK faylni bosganingizda GOOD JOB Shieldni tanlang va \u00abHar doim\u00bb ni bosing. Keyin har bir APK avval shu yerda tekshiriladi, faqat toza faylni o'rnatish mumkin.\n\nTekshiruv telefonda bajariladi. Fayl ishga tushirilmaydi va hech qayerga yuborilmaydi."
-                : lang == 2
-                ? "When you tap an APK file in Telegram or another app, choose GOOD JOB Shield and tap \u00abAlways\u00bb. After that every APK is checked here first, and only a clean file can be installed.\n\nThe check runs on this phone. The file is not run or sent anywhere."
-                : "Когда вы нажимаете на APK-файл в Telegram или другом приложении, выберите GOOD JOB Shield и нажмите «Всегда». Дальше каждый APK сначала проверяется здесь, и только чистый файл можно установить.\n\nПроверка идёт на телефоне. Файл не запускается и никуда не отправляется.";
-        TextView body = tv(bodyText, 16, muted, false);
-        body.setLineSpacing(0, 1.25f);
-        root.addView(body);
-        Button pick = primaryButton("Выбрать APK для проверки", accent);
+        addBrand(root, true);
+
+        // Protection status card.
+        int tint = dark
+                ? (core ? Color.rgb(18, 40, 32) : partial ? Color.rgb(44, 34, 16) : Color.rgb(42, 26, 24))
+                : (core ? Color.rgb(226, 244, 236) : partial ? Color.rgb(252, 240, 218) : Color.rgb(250, 230, 228));
+        LinearLayout status = card(tint);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView bigShield = tv("🛡", 40, stateColor, true);
+        head.addView(bigShield);
+        LinearLayout headTexts = new LinearLayout(this);
+        headTexts.setOrientation(LinearLayout.VERTICAL);
+        headTexts.setPadding(dp(14), 0, 0, 0);
+        headTexts.addView(tv(core ? "Защита включена"
+                : partial ? "Защита включена частично" : "Защита выключена",
+                20, text, true));
+        TextView sub = tv(core
+                ? (maxOn ? "Все слои защиты работают."
+                        : "Основные слои работают. Максимальную защиту можно включить в настройках.")
+                : partial ? "Включите остальные слои в настройках."
+                : "Включите защиту в настройках — это пара переключателей.",
+                14, muted, false);
+        sub.setLineSpacing(0, 1.3f);
+        sub.setPadding(0, dp(4), 0, 0);
+        headTexts.addView(sub);
+        head.addView(headTexts);
+        status.addView(head);
+        View divider = new View(this);
+        divider.setBackgroundColor(border);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        dlp.topMargin = dp(14);
+        dlp.bottomMargin = dp(6);
+        divider.setLayoutParams(dlp);
+        status.addView(divider);
+        status.addView(layerRow("Сторож папок", watcherOn));
+        status.addView(layerRow("Защита установщика", overlayOn));
+        status.addView(layerRow("Максимальная защита", maxOn));
+        root.addView(status);
+
+        // Primary action.
+        Button pick = primaryButton("Выбрать APK для проверки", ACCENT);
+        pick.setTextSize(16);
+        pick.setMinHeight(dp(60));
         pick.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -624,7 +817,177 @@ public class MainActivity extends Activity {
             startActivityForResult(i, REQ_PICK);
         });
         root.addView(pick);
-        Button defaultsBtn = primaryButton("Сделать Shield главным для APK", accent);
+
+        // Folder watcher status + quick check.
+        LinearLayout watcherCard = card(surface);
+        watcherCard.addView(sectionTitle("Сторож папок"));
+        String statusLine = null;
+        String stored = getSharedPreferences("shield", MODE_PRIVATE)
+                .getString("watcher_status", null);
+        if (watcherOn && stored != null) {
+            String[] parts = stored.split("/");
+            if (parts.length == 2) {
+                statusLine = lang == 1
+                        ? "Oxirgi papka tekshiruvi: " + parts[0] + " fayl, " + parts[1] + " ogohlantirish"
+                        : lang == 2
+                        ? "Last folder check: " + parts[0] + " files, " + parts[1] + " warnings"
+                        : "Последняя проверка папок: файлов " + parts[0]
+                                + ", предупреждений " + parts[1];
+            }
+        }
+        watcherCard.addView(bodyText(statusLine != null ? statusLine
+                : watcherOn
+                ? "Сторож включён: новые файлы в загрузках и Telegram проверяются сами, даже если APK замаскирован под другой файл."
+                : "Сторож выключен. Включите, чтобы замаскированные APK в загрузках и Telegram проверялись сами."));
+        if (watcherOn) {
+            Button rescan = ghostButton("Проверить папки сейчас");
+            rescan.setOnClickListener(v -> {
+                Intent i = new Intent(this, WatchService.class);
+                i.setAction("rescan");
+                startForegroundService(i);
+                Toast.makeText(this, tr("Проверяем папки…"), Toast.LENGTH_SHORT).show();
+            });
+            watcherCard.addView(rescan);
+        } else {
+            Button enable = primaryButton("Включить сторожа папок", ACCENT);
+            enable.setOnClickListener(v -> toggleWatcher(true));
+            watcherCard.addView(enable);
+        }
+        root.addView(watcherCard);
+
+        TextView foot = tv("Проверка идёт на телефоне. Файл не запускается и никуда не отправляется.",
+                12, muted, false);
+        foot.setGravity(Gravity.CENTER);
+        foot.setPadding(dp(8), dp(20), dp(8), 0);
+        foot.setLineSpacing(0, 1.3f);
+        root.addView(foot);
+    }
+
+    private void showSettings() {
+        screen = "settings";
+        ensureGuardService();
+        LinearLayout root = rootLayout();
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        Button back = pillButton("←");
+        back.setTextSize(17);
+        back.setOnClickListener(v -> showHome());
+        head.addView(back);
+        TextView title = tv("  " + tr("Настройки"), 22, text, true);
+        head.addView(title);
+        root.addView(head);
+
+        // Language.
+        LinearLayout langCard = card(surface);
+        langCard.addView(sectionTitle("Язык"));
+        int manual = getSharedPreferences("shield", MODE_PRIVATE).getInt("lang", -1);
+        String[] langLabels = {"Как в телефоне (авто)", "Русский", "O'zbek", "English"};
+        for (int i = 0; i < langLabels.length; i++) {
+            final int choice = i - 1; // -1 auto, 0 ru, 1 uz, 2 en
+            boolean selected = manual == choice;
+            Button opt = ghostButton((selected ? "✓  " : "") + langLabels[i]);
+            if (selected) {
+                opt.setTextColor(ACCENT);
+                GradientDrawable g = rounded(surface, 16);
+                g.setStroke(dp(2), ACCENT);
+                opt.setBackground(g);
+            }
+            opt.setOnClickListener(v -> {
+                if (choice < 0) {
+                    getSharedPreferences("shield", MODE_PRIVATE).edit()
+                            .remove("lang").apply();
+                } else {
+                    getSharedPreferences("shield", MODE_PRIVATE).edit()
+                            .putInt("lang", choice).apply();
+                }
+                recreate();
+            });
+            langCard.addView(opt);
+        }
+        root.addView(langCard);
+
+        // Folder watcher.
+        boolean watcherOn = getSharedPreferences("shield", MODE_PRIVATE)
+                .getBoolean("watcher", false);
+        LinearLayout watcherCard = card(surface);
+        watcherCard.addView(sectionTitle("Сторож папок: замаскированные APK"));
+        watcherCard.addView(bodyText(watcherOn
+                ? "Сторож включён: новые файлы в загрузках и Telegram проверяются сами, даже если APK замаскирован под другой файл."
+                : "Сторож выключен. Включите, чтобы замаскированные APK в загрузках и Telegram проверялись сами."));
+        Button toggle = watcherOn ? ghostButton("Выключить сторожа папок")
+                : primaryButton("Включить сторожа папок", ACCENT);
+        toggle.setOnClickListener(v -> toggleWatcher(!watcherOn));
+        watcherCard.addView(toggle);
+        root.addView(watcherCard);
+
+        // Installer guard (overlay, two ordinary toggles).
+        boolean overlayReady = OverlayGuard.isReady(this);
+        LinearLayout guardCard = card(surface);
+        guardCard.addView(sectionTitle("Защита установщика"));
+        guardCard.addView(bodyText(overlayReady
+                ? "Включена: если APK откроют через файловый менеджер мимо Shield, перед установкой появится предупреждение."
+                : "Если APK откроют через файловый менеджер мимо Shield, предупреждение появится прямо на экране установщика. Включается двумя обычными разрешениями ниже."));
+        boolean canOverlay = OverlayGuard.canOverlay(this);
+        Button step1 = canOverlay
+                ? ghostButton("✓ Поверх других приложений: разрешено")
+                : primaryButton("Шаг 1: разрешить поверх других приложений", ACCENT);
+        step1.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                Toast.makeText(this, tr("Не удалось открыть настройки"),
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        guardCard.addView(step1);
+        boolean usageOk = OverlayGuard.hasUsageAccess(this);
+        Button step2 = usageOk
+                ? ghostButton("✓ Статистика использования: разрешена")
+                : primaryButton("Шаг 2: разрешить статистику использования", ACCENT);
+        step2.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+            } catch (Exception e) {
+                Toast.makeText(this, tr("Не удалось открыть настройки"),
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        guardCard.addView(step2);
+        if (!usageOk) {
+            guardCard.addView(bodyText(
+                    "На шаге 2 откроется список приложений: найдите GOOD JOB Shield и включите переключатель."));
+        }
+        root.addView(guardCard);
+
+        // Maximum protection (accessibility).
+        boolean guardOn = isGuardEnabled();
+        LinearLayout maxCard = card(surface);
+        maxCard.addView(sectionTitle("Максимальная защита (доступность)"));
+        maxCard.addView(bodyText(guardOn
+                ? "Включена: Shield видит название приложения в установщике и предупреждает точнее. Защита поверх экрана при этом отдыхает."
+                : "Необязательно. Точнее обычной защиты, но Android может попросить сначала разрешить ограниченные настройки для Shield."));
+        Button guardBtn = ghostButton(guardOn
+                ? "Настройки максимальной защиты" : "Включить максимальную защиту");
+        guardBtn.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            } catch (Exception e) {
+                Toast.makeText(this, tr("Не удалось открыть настройки"),
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        maxCard.addView(guardBtn);
+        root.addView(maxCard);
+
+        // Default APK handler.
+        LinearLayout defCard = card(surface);
+        defCard.addView(sectionTitle("APK по умолчанию"));
+        defCard.addView(bodyText(
+                "Когда вы нажимаете на APK-файл в Telegram или другом приложении, выберите GOOD JOB Shield и нажмите «Всегда». Дальше каждый APK сначала проверяется здесь, и только чистый файл можно установить."));
+        Button defaultsBtn = ghostButton("Сделать Shield главным для APK");
         defaultsBtn.setOnClickListener(v -> {
             try {
                 File setup = new File(getCacheDir(), "setup.apk");
@@ -638,63 +1001,62 @@ public class MainActivity extends Activity {
                 view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 startActivity(view);
             } catch (Exception e) {
-                Toast.makeText(this, "Не удалось открыть выбор приложения",
+                Toast.makeText(this, tr("Не удалось открыть выбор приложения"),
                         Toast.LENGTH_LONG).show();
             }
         });
-        root.addView(defaultsBtn);
+        defCard.addView(defaultsBtn);
+        root.addView(defCard);
 
-        boolean watcherOn = getSharedPreferences("shield", MODE_PRIVATE)
-                .getBoolean("watcher", false);
-        TextView wTitle = tv("Сторож папок: замаскированные APK", 18, text, true);
-        wTitle.setPadding(0, dp(30), 0, dp(8));
-        root.addView(wTitle);
-        TextView wBody = tv(watcherOn
-                ? "Сторож включён: новые файлы в загрузках и Telegram проверяются сами, даже если APK замаскирован под другой файл."
-                : "Сторож выключен. Включите, чтобы замаскированные APK в загрузках и Telegram проверялись сами.",
-                15, muted, false);
-        wBody.setLineSpacing(0, 1.25f);
-        root.addView(wBody);
-        String status = getSharedPreferences("shield", MODE_PRIVATE)
-                .getString("watcher_status", null);
-        if (watcherOn && status != null) {
-            String[] parts = status.split("/");
-            String statusText = lang == 1
-                    ? "Oxirgi papka tekshiruvi: " + parts[0] + " fayl, " + parts[1] + " ogohlantirish"
-                    : lang == 2
-                    ? "Last folder check: " + parts[0] + " files, " + parts[1] + " warnings"
-                    : "Последняя проверка папок: файлов " + parts[0]
-                            + ", предупреждений " + parts[1];
-            TextView st = tv(statusText, 14, muted, false);
-            st.setPadding(0, dp(8), 0, 0);
-            root.addView(st);
-        }
-        if (watcherOn) {
-            Button rescan = ghostButton("Проверить папки сейчас");
-            rescan.setOnClickListener(v -> {
-                Intent i = new Intent(this, WatchService.class);
-                i.setAction("rescan");
-                startForegroundService(i);
-                Toast.makeText(this, tr("Проверяем папки…"), Toast.LENGTH_SHORT).show();
-            });
-            root.addView(rescan);
-        }
-        Button toggle = watcherOn ? ghostButton("Выключить сторожа папок")
-                : primaryButton("Включить сторожа папок", accent);
-        toggle.setOnClickListener(v -> toggleWatcher(!watcherOn));
-        root.addView(toggle);
+        // About.
+        LinearLayout aboutCard = card(surface);
+        aboutCard.addView(sectionTitle("О программе"));
+        TextView ver = tv("GOOD JOB Shield · " + tr("Версия") + " 0.19", 15, text, true);
+        ver.setPadding(0, dp(8), 0, 0);
+        aboutCard.addView(ver);
+        aboutCard.addView(bodyText(
+                "GOOD JOB Shield проверяет APK-файлы до установки и предупреждает о мошеннических приложениях из мессенджеров и файловых менеджеров."));
+        aboutCard.addView(bodyText(
+                "Проверка идёт на телефоне. Файл не запускается и никуда не отправляется."));
+        TextView osLabel = tv("Открытый исходный код", 14, muted, false);
+        osLabel.setPadding(0, dp(14), 0, 0);
+        aboutCard.addView(osLabel);
+        TextView osUrl = tv("github.com/goodjobnyc/good-job-shield", 15, ACCENT, true);
+        osUrl.setPadding(0, dp(2), 0, dp(6));
+        osUrl.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://github.com/goodjobnyc/good-job-shield")));
+            } catch (Exception ignored) { }
+        });
+        aboutCard.addView(osUrl);
+        TextView credit = tv("GOOD JOB Cybersecurity", 13, muted, false);
+        credit.setPadding(0, dp(8), 0, 0);
+        aboutCard.addView(credit);
+        root.addView(aboutCard);
+    }
+
+    private boolean isGuardEnabled() {
+        return InstallerGuardService.isEnabled(this);
     }
 
     private void toggleWatcher(boolean enable) {
         if (!enable) {
             getSharedPreferences("shield", MODE_PRIVATE).edit()
                     .putBoolean("watcher", false).apply();
-            stopService(new Intent(this, WatchService.class));
+            if (OverlayGuard.isReady(this)) {
+                // Service stays up for overlay polling; just stop watching.
+                Intent i = new Intent(this, WatchService.class);
+                i.setAction("stop_watching");
+                startForegroundService(i);
+            } else {
+                stopService(new Intent(this, WatchService.class));
+            }
             recreate();
             return;
         }
         if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-            Toast.makeText(this, "Разрешите доступ ко всем файлам для сторожа папок",
+            Toast.makeText(this, tr("Разрешите доступ ко всем файлам для сторожа папок"),
                     Toast.LENGTH_LONG).show();
             Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                     Uri.parse("package:" + getPackageName()));
@@ -713,8 +1075,9 @@ public class MainActivity extends Activity {
     }
 
     private void showScanning() {
+        screen = "scanning";
         LinearLayout root = rootLayout();
-        addBrand(root, Color.rgb(18, 128, 92));
+        addBrand(root, false);
         ProgressBar pb = new ProgressBar(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(56));
         lp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -731,6 +1094,7 @@ public class MainActivity extends Activity {
     }
 
     private void showVerdict(Result r) {
+        screen = "verdict";
         int level = r.score >= 50 ? 2 : (r.score >= 20 ? 1 : 0);
         int color = level == 2 ? Color.rgb(217, 45, 32)
                 : level == 1 ? Color.rgb(220, 138, 3) : Color.rgb(18, 128, 92);
@@ -741,7 +1105,7 @@ public class MainActivity extends Activity {
                 : "Опасных признаков не найдено.";
 
         LinearLayout root = rootLayout();
-        addBrand(root, color);
+        addBrand(root, false);
 
         // file card
         LinearLayout card = new LinearLayout(this);
@@ -844,9 +1208,61 @@ public class MainActivity extends Activity {
     }
 
     private void install(Result r) {
+        // Without the per-app "install unknown apps" grant the system
+        // installer closes instantly and silently. Ask for it once, with
+        // an explanation, and continue automatically on return (onResume).
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            pendingInstall = r;
+            new AlertDialog.Builder(this)
+                    .setTitle(tr("Нужно разрешение на установку"))
+                    .setMessage(tr("Чтобы открыть установщик, разрешите Shield устанавливать приложения. Это одноразовая настройка: включите переключатель «Разрешить из этого источника» и вернитесь назад — установка продолжится сама."))
+                    .setPositiveButton(tr("Открыть настройки"), (d, w) -> {
+                        try {
+                            Intent i = new Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + getPackageName()));
+                            startActivity(i);
+                        } catch (Exception e) {
+                            Toast.makeText(this, tr("Не удалось открыть настройки"),
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .setNegativeButton(tr("Отмена"), (d, w) -> pendingInstall = null)
+                    .show();
+            return;
+        }
+        pendingInstall = null;
+        // Copy the APK into our own cache and hand the installer our
+        // provider URI. The original URI belongs to another app (Telegram,
+        // file manager, share) and the installer often cannot read it;
+        // a file:// path would fail the same way.
+        new Thread(() -> {
+            try {
+                File dst = new File(getCacheDir(), "install.apk");
+                InputStream in = r.uri != null && "file".equals(r.uri.getScheme())
+                        ? new FileInputStream(new File(r.uri.getPath()))
+                        : getContentResolver().openInputStream(r.uri);
+                if (in == null) throw new Exception("no stream");
+                try (InputStream src = in;
+                     FileOutputStream out = new FileOutputStream(dst)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = src.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                runOnUiThread(this::launchInstaller);
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        tr("Не удалось подготовить файл к установке"),
+                        Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void launchInstaller() {
         try {
+            Uri uri = Uri.parse("content://com.goodjobnyc.shield.files/install.apk");
             Intent view = new Intent(Intent.ACTION_VIEW);
-            view.setDataAndType(r.uri, "application/vnd.android.package-archive");
+            view.setDataAndType(uri, "application/vnd.android.package-archive");
             view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             List<ResolveInfo> handlers = getPackageManager()
                     .queryIntentActivities(view, PackageManager.MATCH_DEFAULT_ONLY);
@@ -856,13 +1272,22 @@ public class MainActivity extends Activity {
                 if (h.activityInfo.packageName.contains("packageinstaller")) { chosen = h; break; }
                 if (chosen == null) chosen = h;
             }
-            if (chosen != null) {
-                view.setClassName(chosen.activityInfo.packageName, chosen.activityInfo.name);
+            if (chosen == null) {
+                Toast.makeText(this, tr("Не удалось открыть установщик"),
+                        Toast.LENGTH_LONG).show();
+                return;
             }
+            view.setClassName(chosen.activityInfo.packageName, chosen.activityInfo.name);
+            // The user approved this install in Shield: our own overlay /
+            // accessibility guards must not warn about it again.
+            getSharedPreferences("shield", MODE_PRIVATE).edit()
+                    .putLong("shield_install_at", System.currentTimeMillis()).apply();
             startActivity(view);
-            finish();
+            // Stay on the verdict screen: if the installer closes or the
+            // user cancels, they land back here, not on the home screen.
         } catch (Exception e) {
-            Toast.makeText(this, tr("Не удалось открыть установщик"), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("Не удалось открыть установщик"),
+                    Toast.LENGTH_LONG).show();
         }
     }
 }

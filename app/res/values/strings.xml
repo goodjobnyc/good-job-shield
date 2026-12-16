@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guard_label">GOOD JOB Shield — installer guard</string>
+    <string name="guard_description">Watches for the system installer screen and warns you before you install an app that GOOD JOB Shield has already flagged as dangerous, or one it has never checked. It reads the app name shown by the installer only, on this phone. It does not read other apps\' screens and sends nothing anywhere.</string>
+</resources>
