@@ -5,6 +5,17 @@
 People receive malicious APKs in Telegram and WhatsApp every day: fake lotteries,
 fake bank apps, fake Google Play updates. Shield intercepts the moment of danger.
 
+## Download
+
+Get the ready-to-install APK from
+[GitHub Releases](https://github.com/goodjobnyc/good-job-shield/releases) —
+open the latest release and download `GOOD-JOB-Shield-<version>.apk`.
+Open it on the phone and allow installation from this source if Android asks.
+Play Protect may warn because the app is not from Google Play; that is
+expected for direct downloads. Each release lists the APK's SHA-256 so you
+can verify the file. Then open Shield → Settings and turn on the folder
+watcher and the installer guard.
+
 ## How it works
 
 1. **APK handler.** Shield registers as a handler for APK files. When you tap an
