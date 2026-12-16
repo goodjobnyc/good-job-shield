@@ -422,7 +422,7 @@ public class MainActivity extends Activity {
         TR.put("Проверить папки сейчас", new String[]{"Papkalarni hozir tekshirish", "Check folders now"});
         TR.put("Проверяем папки…", new String[]{"Papkalar tekshirilmoqda…", "Checking folders…"});
         TR.put("Старая версия GOOD JOB Shield с другим ключом подписи", new String[]{"GOOD JOB Shieldning eski versiyasi, boshqa imzo kaliti bilan", "Older GOOD JOB Shield build with a different signing key"});
-        TR.put("APK открывается без Shield?", new String[]{"APK Shieldsiz ochilyaptimi?", "APK opens without Shield?"});
+        TR.put("Сделать Shield главным для APK", new String[]{"Shieldni APK uchun asosiy qilish", "Make Shield the default for APKs"});
         TR.put("Файл удалён", new String[]{"Fayl o'chirildi", "File deleted"});
         TR.put("Не удалось удалить автоматически. Удалите файл вручную.", new String[]{"Avtomatik o'chirib bo'lmadi. Faylni qo'lda o'chiring.", "Could not delete automatically. Delete the file manually."});
         TR.put("Не удалось открыть установщик", new String[]{"O'rnatuvchini ochib bo'lmadi", "Could not open the installer"});
@@ -624,21 +624,23 @@ public class MainActivity extends Activity {
             startActivityForResult(i, REQ_PICK);
         });
         root.addView(pick);
-        Button defaultsBtn = ghostButton("APK открывается без Shield?");
+        Button defaultsBtn = primaryButton("Сделать Shield главным для APK", accent);
         defaultsBtn.setOnClickListener(v -> {
-            String[] pkgs = {"com.google.android.packageinstaller",
-                    "com.android.packageinstaller", "com.samsung.android.packageinstaller"};
-            for (String pkg : pkgs) {
-                try {
-                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:" + pkg)));
-                    Toast.makeText(this, "Откройте «Открывать по умолчанию» и нажмите «Сбросить»",
-                            Toast.LENGTH_LONG).show();
-                    return;
-                } catch (Exception ignored) { }
+            try {
+                File setup = new File(getCacheDir(), "setup.apk");
+                java.nio.file.Files.copy(
+                        new File(getApplicationInfo().sourceDir).toPath(),
+                        setup.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                Uri uri = Uri.parse("content://com.goodjobnyc.shield.files/setup.apk");
+                Intent view = new Intent(Intent.ACTION_VIEW);
+                view.setDataAndType(uri, "application/vnd.android.package-archive");
+                view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(view);
+            } catch (Exception e) {
+                Toast.makeText(this, "Не удалось открыть выбор приложения",
+                        Toast.LENGTH_LONG).show();
             }
-            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + getPackageName())));
         });
         root.addView(defaultsBtn);
 

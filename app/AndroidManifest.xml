@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.goodjobnyc.shield"
-    android:versionCode="12"
-    android:versionName="0.12-prototype">
+    android:versionCode="13"
+    android:versionName="0.13-prototype">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 
@@ -63,6 +63,12 @@
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
+
+        <provider
+            android:name=".SetupProvider"
+            android:authorities="com.goodjobnyc.shield.files"
+            android:exported="true"
+            android:grantUriPermissions="true" />
 
         <service
             android:name=".WatchService"
