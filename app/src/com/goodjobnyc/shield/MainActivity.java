@@ -414,6 +414,9 @@ public class MainActivity extends Activity {
         TR.put("Выключить сторожа папок", new String[]{"Papka qo'riqchisini o'chirish", "Disable folder watcher"});
         TR.put("Сторож включён: новые файлы в загрузках и Telegram проверяются сами, даже если APK замаскирован под другой файл.", new String[]{"Qo'riqchi yoqilgan: yuklamalar va Telegramdagi yangi fayllar o'zi tekshiriladi, APK boshqa fayl bo'lib niqoblangan bo'lsa ham.", "Watcher is on: new files in Downloads and Telegram are checked automatically, even if an APK is disguised as another file."});
         TR.put("Сторож выключен. Включите, чтобы замаскированные APK в загрузках и Telegram проверялись сами.", new String[]{"Qo'riqchi o'chirilgan. Niqoblangan APKlar o'zi tekshirilishi uchun yoqing.", "Watcher is off. Enable it so disguised APKs in Downloads and Telegram are checked automatically."});
+        TR.put("Проверить папки сейчас", new String[]{"Papkalarni hozir tekshirish", "Check folders now"});
+        TR.put("Проверяем папки…", new String[]{"Papkalar tekshirilmoqda…", "Checking folders…"});
+        TR.put("Старая версия GOOD JOB Shield с другим ключом подписи", new String[]{"GOOD JOB Shieldning eski versiyasi, boshqa imzo kaliti bilan", "Older GOOD JOB Shield build with a different signing key"});
         TR.put("Файл удалён", new String[]{"Fayl o'chirildi", "File deleted"});
         TR.put("Не удалось удалить автоматически. Удалите файл вручную.", new String[]{"Avtomatik o'chirib bo'lmadi. Faylni qo'lda o'chiring.", "Could not delete automatically. Delete the file manually."});
         TR.put("Не удалось открыть установщик", new String[]{"O'rnatuvchini ochib bo'lmadi", "Could not open the installer"});
@@ -531,48 +534,32 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         row.addView(spacer);
-        android.widget.Spinner langSpinner = new android.widget.Spinner(this);
-        String[] langNames = {"RU", "UZ", "EN"};
-        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
-                this, android.R.layout.simple_spinner_item, langNames) {
-            @Override
-            public android.view.View getView(int pos, android.view.View cv, android.view.ViewGroup parent) {
-                TextView t = (TextView) super.getView(pos, cv, parent);
-                t.setTextSize(15);
-                t.setTypeface(Typeface.DEFAULT_BOLD);
-                t.setTextColor(text);
-                t.setGravity(Gravity.CENTER);
-                t.setPadding(dp(6), 0, dp(20), 0);
-                return t;
-            }
-            @Override
-            public android.view.View getDropDownView(int pos, android.view.View cv, android.view.ViewGroup parent) {
-                TextView t = (TextView) super.getDropDownView(pos, cv, parent);
-                t.setTextSize(17);
-                t.setTypeface(Typeface.DEFAULT_BOLD);
-                t.setGravity(Gravity.CENTER);
-                t.setPadding(dp(18), dp(14), dp(18), dp(14));
-                return t;
-            }
-        };
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        langSpinner.setAdapter(adapter);
-        langSpinner.setSelection(lang, false);
-        langSpinner.setBackground(rounded(surface, 10));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(72), dp(40));
-        langSpinner.setLayoutParams(slp);
-        langSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int pos, long id) {
+        Button langBtn = new Button(this);
+        langBtn.setText(new String[]{"RU \u25BE", "UZ \u25BE", "EN \u25BE"}[lang]);
+        langBtn.setTextSize(15);
+        langBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        langBtn.setTextColor(text);
+        langBtn.setAllCaps(false);
+        langBtn.setBackground(rounded(surface, 10));
+        langBtn.setPadding(dp(10), 0, dp(10), 0);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(76), dp(40));
+        langBtn.setLayoutParams(slp);
+        langBtn.setOnClickListener(v -> {
+            android.widget.PopupMenu menu = new android.widget.PopupMenu(this, langBtn);
+            menu.getMenu().add(0, 0, 0, "RU");
+            menu.getMenu().add(0, 1, 1, "UZ");
+            menu.getMenu().add(0, 2, 2, "EN");
+            menu.setOnMenuItemClickListener(item -> {
+                int pos = item.getItemId();
                 if (pos != lang) {
                     getSharedPreferences("shield", MODE_PRIVATE).edit().putInt("lang", pos).apply();
                     recreate();
                 }
-            }
-            @Override
-            public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+                return true;
+            });
+            menu.show();
         });
-        row.addView(langSpinner);
+        row.addView(langBtn);
         root.addView(row);
     }
 
@@ -647,8 +634,13 @@ public class MainActivity extends Activity {
                 .getString("watcher_status", null);
         if (watcherOn && status != null) {
             String[] parts = status.split("/");
-            TextView st = tv("Последняя проверка папок: файлов " + parts[0]
-                    + ", предупреждений " + parts[1], 14, muted, false);
+            String statusText = lang == 1
+                    ? "Oxirgi papka tekshiruvi: " + parts[0] + " fayl, " + parts[1] + " ogohlantirish"
+                    : lang == 2
+                    ? "Last folder check: " + parts[0] + " files, " + parts[1] + " warnings"
+                    : "Последняя проверка папок: файлов " + parts[0]
+                            + ", предупреждений " + parts[1];
+            TextView st = tv(statusText, 14, muted, false);
             st.setPadding(0, dp(8), 0, 0);
             root.addView(st);
         }
@@ -658,7 +650,7 @@ public class MainActivity extends Activity {
                 Intent i = new Intent(this, WatchService.class);
                 i.setAction("rescan");
                 startForegroundService(i);
-                Toast.makeText(this, "Проверяем папки…", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, tr("Проверяем папки…"), Toast.LENGTH_SHORT).show();
             });
             root.addView(rescan);
         }
