@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.goodjobnyc.shield"
-    android:versionCode="10"
-    android:versionName="0.10-prototype">
+    android:versionCode="11"
+    android:versionName="0.11-prototype">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 
@@ -39,6 +39,28 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+            <!-- File managers that use a generic mime type for .apk files -->
+            <intent-filter android:label="Проверить в GOOD JOB Shield">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-android-package-archive" />
+                <data android:pathPattern=".*\.apk" />
+                <data android:pathPattern=".*\..*\.apk" />
+                <data android:pathPattern=".*\..*\..*\.apk" />
+                <data android:pathPattern=".*\..*\..*\..*\.apk" />
+            </intent-filter>
+            <!-- Share an APK to Shield -->
+            <intent-filter android:label="Проверить в GOOD JOB Shield">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
 

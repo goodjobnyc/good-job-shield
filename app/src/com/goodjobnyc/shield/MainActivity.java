@@ -83,6 +83,10 @@ public class MainActivity extends Activity {
 
         String pathExtra = getIntent() != null ? getIntent().getStringExtra("path") : null;
         Uri data = getIntent() != null ? getIntent().getData() : null;
+        if (data == null && getIntent() != null
+                && Intent.ACTION_SEND.equals(getIntent().getAction())) {
+            data = getIntent().getParcelableExtra(Intent.EXTRA_STREAM);
+        }
         if (pathExtra != null) {
             showScanning();
             new Thread(() -> {
@@ -90,9 +94,10 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> showVerdict(r));
             }).start();
         } else if (data != null) {
+            final Uri dataUri = data;
             showScanning();
             new Thread(() -> {
-                Result r = scan(data);
+                Result r = scan(dataUri);
                 runOnUiThread(() -> showVerdict(r));
             }).start();
         } else {
@@ -417,6 +422,7 @@ public class MainActivity extends Activity {
         TR.put("Проверить папки сейчас", new String[]{"Papkalarni hozir tekshirish", "Check folders now"});
         TR.put("Проверяем папки…", new String[]{"Papkalar tekshirilmoqda…", "Checking folders…"});
         TR.put("Старая версия GOOD JOB Shield с другим ключом подписи", new String[]{"GOOD JOB Shieldning eski versiyasi, boshqa imzo kaliti bilan", "Older GOOD JOB Shield build with a different signing key"});
+        TR.put("APK открывается без Shield? Сбросить выбор установщика", new String[]{"APK Shieldsiz ochilyaptimi? O'rnatuvchi tanlovini tiklash", "APK opens without Shield? Reset installer default"});
         TR.put("Файл удалён", new String[]{"Fayl o'chirildi", "File deleted"});
         TR.put("Не удалось удалить автоматически. Удалите файл вручную.", new String[]{"Avtomatik o'chirib bo'lmadi. Faylni qo'lda o'chiring.", "Could not delete automatically. Delete the file manually."});
         TR.put("Не удалось открыть установщик", new String[]{"O'rnatuvchini ochib bo'lmadi", "Could not open the installer"});
@@ -618,6 +624,23 @@ public class MainActivity extends Activity {
             startActivityForResult(i, REQ_PICK);
         });
         root.addView(pick);
+        Button defaultsBtn = ghostButton("APK открывается без Shield? Сбросить выбор установщика");
+        defaultsBtn.setOnClickListener(v -> {
+            String[] pkgs = {"com.google.android.packageinstaller",
+                    "com.android.packageinstaller", "com.samsung.android.packageinstaller"};
+            for (String pkg : pkgs) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + pkg)));
+                    Toast.makeText(this, "Откройте «Открывать по умолчанию» и нажмите «Сбросить»",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                } catch (Exception ignored) { }
+            }
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        });
+        root.addView(defaultsBtn);
 
         boolean watcherOn = getSharedPreferences("shield", MODE_PRIVATE)
                 .getBoolean("watcher", false);
