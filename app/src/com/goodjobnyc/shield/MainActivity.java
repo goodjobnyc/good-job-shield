@@ -218,7 +218,7 @@ public class MainActivity extends Activity {
                 // Older Shield build signed with the first prototype key.
                 r.score = 10;
                 r.reasons.clear();
-                r.reasons.add("Старая версия GOOD JOB Shield с другим ключом подписи");
+                r.good.add("Старая версия GOOD JOB Shield с другим ключом подписи");
                 return r;
             }
 
@@ -532,28 +532,30 @@ public class MainActivity extends Activity {
         spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         row.addView(spacer);
         android.widget.Spinner langSpinner = new android.widget.Spinner(this);
-        android.widget.BaseAdapter adapter = new android.widget.BaseAdapter() {
-            @Override public int getCount() { return 3; }
-            @Override public Object getItem(int pos) { return pos; }
-            @Override public long getItemId(int pos) { return pos; }
+        String[] langNames = {"RU", "UZ", "EN"};
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
+                this, android.R.layout.simple_spinner_item, langNames) {
             @Override
             public android.view.View getView(int pos, android.view.View cv, android.view.ViewGroup parent) {
-                android.widget.ImageView iv = cv instanceof android.widget.ImageView
-                        ? (android.widget.ImageView) cv : new android.widget.ImageView(MainActivity.this);
-                iv.setImageBitmap(flagBitmap(pos, dp(34), dp(24)));
-                iv.setPadding(dp(10), dp(8), dp(22), dp(8));
-                iv.setScaleType(android.widget.ImageView.ScaleType.CENTER);
-                return iv;
+                TextView t = (TextView) super.getView(pos, cv, parent);
+                t.setTextSize(15);
+                t.setTypeface(Typeface.DEFAULT_BOLD);
+                t.setTextColor(text);
+                t.setGravity(Gravity.CENTER);
+                t.setPadding(dp(6), 0, dp(20), 0);
+                return t;
             }
             @Override
             public android.view.View getDropDownView(int pos, android.view.View cv, android.view.ViewGroup parent) {
-                android.widget.ImageView iv = new android.widget.ImageView(MainActivity.this);
-                iv.setImageBitmap(flagBitmap(pos, dp(52), dp(36)));
-                iv.setPadding(dp(18), dp(14), dp(18), dp(14));
-                iv.setScaleType(android.widget.ImageView.ScaleType.CENTER);
-                return iv;
+                TextView t = (TextView) super.getDropDownView(pos, cv, parent);
+                t.setTextSize(17);
+                t.setTypeface(Typeface.DEFAULT_BOLD);
+                t.setGravity(Gravity.CENTER);
+                t.setPadding(dp(18), dp(14), dp(18), dp(14));
+                return t;
             }
         };
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         langSpinner.setAdapter(adapter);
         langSpinner.setSelection(lang, false);
         langSpinner.setBackground(rounded(surface, 10));
