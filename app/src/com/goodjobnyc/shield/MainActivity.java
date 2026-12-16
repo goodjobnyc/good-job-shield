@@ -489,27 +489,45 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         row.addView(spacer);
-        String[] names = {"RU", "UZ", "EN"};
-        for (int i = 0; i < 3; i++) {
-            final int idx = i;
-            Button lb = new Button(this);
-            lb.setText(names[i]);
-            lb.setTextSize(13);
-            lb.setTypeface(Typeface.DEFAULT_BOLD);
-            lb.setTextColor(i == lang ? Color.WHITE : muted);
-            lb.setBackground(rounded(i == lang ? accent : surface, 10));
-            lb.setAllCaps(false);
-            lb.setPadding(dp(10), dp(4), dp(10), dp(4));
-            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(36));
-            llp.leftMargin = dp(6);
-            lb.setLayoutParams(llp);
-            lb.setOnClickListener(v -> {
-                getSharedPreferences("shield", MODE_PRIVATE).edit().putInt("lang", idx).apply();
-                recreate();
-            });
-            row.addView(lb);
-        }
+        android.widget.Spinner langSpinner = new android.widget.Spinner(this);
+        String[] flags = {"\uD83C\uDDF7\uD83C\uDDFA", "\uD83C\uDDFA\uD83C\uDDFF", "\uD83C\uDDEC\uD83C\uDDE7"};
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
+                this, android.R.layout.simple_spinner_item, flags) {
+            @Override
+            public android.view.View getView(int pos, android.view.View cv, android.view.ViewGroup parent) {
+                TextView t = (TextView) super.getView(pos, cv, parent);
+                t.setTextSize(20);
+                t.setGravity(Gravity.CENTER);
+                t.setPadding(0, 0, dp(18), 0);
+                return t;
+            }
+            @Override
+            public android.view.View getDropDownView(int pos, android.view.View cv, android.view.ViewGroup parent) {
+                TextView t = (TextView) super.getDropDownView(pos, cv, parent);
+                t.setTextSize(26);
+                t.setGravity(Gravity.CENTER);
+                t.setPadding(dp(16), dp(14), dp(16), dp(14));
+                return t;
+            }
+        };
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        langSpinner.setAdapter(adapter);
+        langSpinner.setSelection(lang, false);
+        langSpinner.setBackground(rounded(surface, 10));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(76), dp(40));
+        langSpinner.setLayoutParams(slp);
+        langSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int pos, long id) {
+                if (pos != lang) {
+                    getSharedPreferences("shield", MODE_PRIVATE).edit().putInt("lang", pos).apply();
+                    recreate();
+                }
+            }
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
+        row.addView(langSpinner);
         root.addView(row);
     }
 
